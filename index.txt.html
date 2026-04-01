@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MG Mobile Shop - Final</title>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-storage.js"></script>
+
+<!-- Razorpay -->
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+
+<style>
+body{font-family:Arial;margin:0;background:#f4f4f4}
+header{background:#111;color:#fff;text-align:center;padding:15px}
+nav{background:#333;text-align:center;padding:10px}
+nav button{margin:5px;padding:10px;border:none;background:#007BFF;color:#fff;border-radius:5px}
+.container{padding:20px}
+.card{background:#fff;padding:15px;margin:10px;border-radius:10px;box-shadow:0 2px 5px #ccc}
+.hidden{display:none}
+input{padding:10px;margin:5px;width:90%}
+img{max-width:100%}
+</style>
+
+<script>
+// 🔥 Replace with your Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyBPrXAEoX2D6ff7GsV8e_NDHYdNRujAy_c",
+  authDomain: "mg-online-store-704a3.firebaseapp.com",
+  projectId: "mg-online-store-704a3"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+// Users
+const users = [
+ {user:"admin",pass:"1234",role:"admin"},
+ {user:"user1",pass:"1111",role:"user"},
+ {user:"user2",pass:"2222",role:"user"}
+];
+
+let currentUser=null;
+let cart=[];
+let total=0;
+
+function login(){
+ let u=username.value;
+ let p=password.value;
+ let found=users.find(x=>x.user===u && x.pass===p);
+ if(found){
+  currentUser=found;
+  alert("Login: "+found.role);
+  if(found.role==="admin") adminDashboard.classList.remove("hidden");
+  loadUserOrders();
+ } else alert("Wrong login");
+}
+
+// ➕ Add Product with Image
+function addProduct(){
+ let file=image.files[0];
+ if(!file){alert("Select image");return}
+ let ref=firebase.storage().ref("products/"+file.name);
+ ref.put(file).then(s=>{
+  s.ref.getDownloadURL().then(url=>{
+   db.collection("products").add({
+    brand:brand.value,
+    model:model.value,
+    price:price.value,
+    image:url
+   });
+   alert("Product Added");
+   loadBrands();
+  });
+ });
+}
+
+// Load Brands
+function loadBrands(){
+ brands.innerHTML="";
+ let set=new Set();
+ db.collection("products").get().then(s=>{
+  s.forEach(d=>set.add(d.data().brand));
+  set.forEach(b=>{
+   brands.innerHTML+=`<button onclick="loadModels('${b}')">${b}</button>`;
+  });
+ });
+}
+
+// Load Models
+function loadModels(b){
+ models.innerHTML="";
+ db.collection("products").where("brand","==",b).get().then(s=>{
+  s.forEach(doc=>{
+   let d=doc.data();
+   models.innerHTML+=`
+   <div class='card'>
+   <img src="${d.image}">
+   <h3>${d.model}</h3>
+   <p>₹${d.price}</p>
+   <button onclick="addToCart('${d.model}',${d.price})">Add</button>
+   </div>`;
+  });
+ });
+}
+
+// Cart
+function addToCart(n,p){
+ cart.push({n,p});
+ total+=parseInt(p);
+ alert(n+" added");
+}
+
+// Payment
+function payNow(){
+ if(cart.length===0){alert("Cart empty");return}
+ var options={
+  key:"rzp_test_SYAnBMo2cDuqCs",
+  amount:total*100,
+  currency:"INR",
+  name:"MG Mobile Shop",
+  handler:function(){
+   placeOrder();
+  }
+ };
+ new Razorpay(options).open();
+}
+
+// Place Order
+function placeOrder(){
+ cart.forEach(i=>{
+  db.collection("orders").add({
+   user:currentUser.user,
+   product:i.n,
+   price:i.p,
+   status:"Pending"
+  });
+ });
+ cart=[]; total=0;
+ alert("Order placed");
+ loadUserOrders();
+}
+
+// User Orders
+function loadUserOrders(){
+ if(!currentUser) return;
+ myOrders.innerHTML="";
+ db.collection("orders").where("user","==",currentUser.user).get().then(s=>{
+  s.forEach(doc=>{
+   let d=doc.data();
+   myOrders.innerHTML+=`<div class='card'>${d.product} - ₹${d.price} - ${d.status}</div>`;
+  });
+ });
+}
+
+// Admin Orders
+function loadAllOrders(){
+ allOrders.innerHTML="";
+ db.collection("orders").get().then(s=>{
+  s.forEach(doc=>{
+   let d=doc.data();
+   allOrders.innerHTML+=`<div class='card'>${d.user} | ${d.product} | ₹${d.price} | ${d.status}
+   <button onclick="updateStatus('${doc.id}')">Deliver</button></div>`;
+  });
+ });
+}
+
+function updateStatus(id){
+ db.collection("orders").doc(id).update({status:"Delivered"});
+ loadAllOrders();
+}
+
+window.onload=loadBrands;
+</script>
+</head>
+<body>
+
+<header><h1>MG Mobile Shop</h1></header>
+
+<nav>
+<button onclick="products.scrollIntoView()">Products</button>
+<button onclick="payNow()">Pay & Order</button>
+<button onclick="loginBox.scrollIntoView()">Login</button>
+</nav>
+
+<div class="container" id="products">
+<h2>Brands</h2>
+<div id="brands"></div>
+<h2>Models</h2>
+<div id="models"></div>
+</div>
+
+<div class="container">
+<h2>My Orders</h2>
+<div id="myOrders"></div>
+</div>
+
+<div class="container" id="loginBox">
+<h2>Login</h2>
+<input id="username" placeholder="Username"><br>
+<input id="password" type="password" placeholder="Password"><br>
+<button onclick="login()">Login</button>
+</div>
+
+<div id="adminDashboard" class="container hidden">
+<h2>Admin Dashboard</h2>
+<input id="brand" placeholder="Brand"><br>
+<input id="model" placeholder="Model"><br>
+<input id="price" placeholder="Price"><br>
+<input type="file" id="image"><br>
+<button onclick="addProduct()">Add Product</button>
+
+<h3>All Orders</h3>
+<button onclick="loadAllOrders()">Load Orders</button>
+<div id="allOrders"></div>
+</div>
+
+<footer><p>© 2026 MG Mobile Shop</p></footer>
+
+</body>
+</html>
